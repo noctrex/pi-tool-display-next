@@ -32,9 +32,9 @@ interface CachedUserMessageMarkdownRenderer {
   text: string;
   theme: unknown;
   defaultTextStyle?: Record<string, unknown>;
-  renderer: { render(width: number): string[] };
+  renderer: { render(width: number): readonly string[] };
   renderedWidth: number;
-  renderedLines: string[];
+  renderedLines: readonly string[];
 }
 
 interface CachedUserMessageFinalOutput {
@@ -44,12 +44,12 @@ interface CachedUserMessageFinalOutput {
   text?: string;
   markdownTheme?: unknown;
   defaultTextStyle?: Record<string, unknown>;
-  output: string[];
+  output: readonly string[];
 }
 
 interface CachedUserMessageBodyLines {
   width: number;
-  lines: string[];
+  lines: readonly string[];
 }
 
 const MIN_BORDER_WIDTH = 8;
@@ -150,7 +150,7 @@ function wrapContentLine(
 
 function createMarkdownRenderer(
   markdownState: UserMessageMarkdownState,
-): { render(width: number): string[] } {
+): { render(width: number): readonly string[] } {
   return new Markdown(
     markdownState.text,
     0,
@@ -278,12 +278,12 @@ export function shouldBypassUserMessageMarkdownRebuild(
 export function createUserMessageMarkdownLineRenderer(
   buildRenderer: (
     markdownState: UserMessageMarkdownState,
-  ) => { render(width: number): string[] } = createMarkdownRenderer,
+  ) => { render(width: number): readonly string[] } = createMarkdownRenderer,
 ): (
   instance: object,
   markdownState: UserMessageMarkdownState,
   width: number,
-) => string[] {
+) => readonly string[] {
   const cache = new WeakMap<object, CachedUserMessageMarkdownRenderer>();
 
   return (instance, markdownState, width) => {
@@ -320,10 +320,10 @@ const renderCachedUserMessageMarkdownLines =
 function renderUserMessageBodyLines(
   instance: unknown,
   innerWidth: number,
-  originalRender: (width: number) => string[],
+  originalRender: (width: number) => readonly string[],
   markdownState: UserMessageMarkdownState | undefined,
   originalBodyLineCache?: WeakMap<object, CachedUserMessageBodyLines>,
-): string[] {
+): readonly string[] {
   if (typeof instance !== "object" || instance === null) {
     return safeOriginalRender(instance, innerWidth, originalRender);
   }
@@ -362,10 +362,10 @@ function renderUserMessageBodyLines(
 function safeOriginalRender(
   instance: unknown,
   width: number,
-  originalRender: (width: number) => string[],
-): string[] {
+  originalRender: (width: number) => readonly string[],
+): readonly string[] {
   try {
-    return originalRender.call(instance, width) as string[];
+    return originalRender.call(instance, width);
   } catch {
     const rawText = typeof (instance as { text?: unknown })?.text === "string"
       ? (instance as { text: string }).text
@@ -386,10 +386,10 @@ export function patchNativeUserMessagePrototype(
     prototype,
     USER_MESSAGE_PATCH_VERSION,
     (originalRender) =>
-      function renderWithNativeUserBorder(width: number): string[] {
+      function renderWithNativeUserBorder(width: number): readonly string[] {
         const safeWidth = Math.max(0, Math.floor(width));
         if (!isEnabled() || safeWidth < MIN_BORDER_WIDTH) {
-          return originalRender.call(this, safeWidth) as string[];
+          return originalRender.call(this, safeWidth);
         }
 
         const canCacheFinalOutput = typeof this === "object" && this !== null;
@@ -397,7 +397,7 @@ export function patchNativeUserMessagePrototype(
           ? extractUserMessageMarkdownState(this as { children?: unknown[] })
           : undefined;
         if (markdownState && shouldBypassUserMessageMarkdownRebuild(markdownState)) {
-          return originalRender.call(this, safeWidth) as string[];
+          return originalRender.call(this, safeWidth);
         }
 
         const theme = getTheme();

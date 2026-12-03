@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pi 1.8.0 compatibility for the Pi 1.6.0 render contract: `Component.render()` now returns `readonly string[]`, and `Container` reuses one cached array across frames.
+- Types that consume render output accept readonly arrays (`previewLines`, the user message box pipeline, `ZellijModalContentRenderer`, and the settings modal); no code path mutates arrays returned by Pi components.
+- Verified: typecheck and the full test suite pass against both `@earendil-works/pi-coding-agent` 1.5.0 and 1.8.0.
+
 ## [0.8.0] - 2026-11-04
 
 ### Added
