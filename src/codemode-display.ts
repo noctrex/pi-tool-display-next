@@ -1,6 +1,6 @@
 import { keyHint } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type Component, type Keybinding } from "@earendil-works/pi-tui";
-import { formatTookDuration } from "./bash-display.js";
+import { formatTookDuration } from "./hints.js";
 import { isRecord } from "./tool-metadata.js";
 import { compactOutputLines, extractTextOutput, pluralize, previewLines, resolveUntrustedTextSanitizer, sanitizeAnsiForThemedOutput, splitLines } from "./render-utils.js";
 import type { UntrustedTextSanitizer } from "./ansi-utils.js";

@@ -2,6 +2,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { sanitizeAnsiForThemedOutput, type UntrustedTextSanitizer } from "./ansi-utils.js";
 import { extractProgramName } from "./bash-intent.js";
 import { registerCleanup, unregisterCleanup } from "./disposable.js";
+import { formatElapsed, formatTookDuration } from "./hints.js";
 import { getModalIcons } from "./modal-icons.js";
 
 const BASH_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -152,32 +153,6 @@ function stopSpinner(toolCallId: string | undefined, state: BashSpinnerState | u
 	if (toolCallId) {
 		spinnerStatesByToolCallId.delete(toolCallId);
 	}
-}
-
-function formatElapsed(elapsedMs: number): string {
-	const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
-	if (totalSeconds < 60) {
-		return `${totalSeconds}s`;
-	}
-
-	const totalMinutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	if (totalMinutes < 60) {
-		return `${totalMinutes}m ${seconds}s`;
-	}
-
-	const hours = Math.floor(totalMinutes / 60);
-	const minutes = totalMinutes % 60;
-	return `${hours}h ${minutes}m`;
-}
-
-/** Finished duration for the header suffix: `3.1s` under a minute (matches stock `Took`), then `1m 20s` / `2h 3m`. */
-export function formatTookDuration(elapsedMs: number): string {
-	const seconds = Math.max(0, elapsedMs) / 1000;
-	if (seconds < 60) {
-		return `${seconds.toFixed(1)}s`;
-	}
-	return formatElapsed(Math.floor(seconds) * 1000);
 }
 
 function isDefaultShellPath(shellPath: string): boolean {

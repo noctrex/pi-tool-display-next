@@ -35,7 +35,7 @@ function formatExpandHint(theme: ThemeLike): string {
 }
 
 // ---------------------------------------------------------------------------
-// formatExpandHint  (replicates production logic from tool-overrides.ts)
+// formatExpandHint  (replicates production logic from src/hints.ts)
 // ---------------------------------------------------------------------------
 
 test("formatExpandHint: pass-through theme returns plain hint string", () => {

@@ -8,12 +8,13 @@ import type {
   ReadToolDetails,
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_MAX_BYTES, formatSize, keyText } from "@earendil-works/pi-coding-agent";
-import { Container, Spacer, Text, type Keybinding } from "@earendil-works/pi-tui";
+import { formatSize } from "@earendil-works/pi-coding-agent";
+import { Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { renderBashCall, getBashPreviewCache, type BashPreviewCache } from "./bash-display.js";
 import { codemodeRenderers, type CodemodeNextRenderers } from "./codemode-display.js";
 import { logToolDisplayDebug } from "./debug-logger.js";
 import { registerCleanup } from "./disposable.js";
+import { formatBashTruncationHints, formatExpandHint, formatTruncationHint, resolveKeyHint, safeKeyHint, truncationHint, type KeyHintFormatter } from "./hints.js";
 import {
   compactOutputLines,
   countNonEmptyLines,
@@ -94,7 +95,7 @@ interface ToolRenderContextLike {
   /** Recorded execution time pi provides once the result is final (undefined while partial). */
   durationMs?: number;
   /** Keybinding formatter injected through pi's render context; preferred over the package import. */
-  keyHint?: (keybinding: Keybinding, description: string) => string;
+  keyHint?: KeyHintFormatter;
 }
 
 /** Shape returned by the registerToolRenderer resolver for a claimed tool. */
@@ -169,39 +170,6 @@ function captureExistingWriteContent(
   };
 }
 
-type KeyHintFormatter = (keybinding: Keybinding, description: string) => string;
-
-/**
- * Fallback when the render context carries no injected formatter. Plain text on
- * purpose: pi always injects its styled formatter through the render context,
- * so this only serves direct calls (unit tests, standalone imports) where the
- * keybinding registry may be uninitialized — `ctrl+o` is the documented default.
- */
-function safeKeyHint(keybinding: Keybinding, description: string): string {
-  return `${keyText(keybinding) || "ctrl+o"} ${description}`.trim();
-}
-
-function resolveKeyHint(context: { keyHint?: KeyHintFormatter } | undefined): KeyHintFormatter {
-  return context?.keyHint ?? safeKeyHint;
-}
-
-function formatExpandHint(theme: RenderTheme, formatHint: KeyHintFormatter = safeKeyHint): string {
-  return theme.fg("muted", " • ") + formatHint("app.tools.expand", "to expand");
-}
-
-function formatTruncationHint(
-  remaining: number,
-  expanded: boolean,
-  theme: RenderTheme,
-  formatHint: KeyHintFormatter = safeKeyHint,
-): string {
-  if (remaining <= 0) {
-    return "";
-  }
-  const hint = expanded ? "" : ` • ${formatHint("app.tools.expand", "to expand")}`;
-  return `\n${theme.fg("muted", `... (${remaining} more ${pluralize(remaining, "line")}${hint})`)}`;
-}
-
 /**
  * Upper bound on the rendered length of a single preview line. Preview limits
  * count newline-delimited source lines, so one extremely long logical line
@@ -261,31 +229,6 @@ function formatBashNoOutputLine(
     return theme.fg("muted", "↳ command completed (no output)");
   }
   return theme.fg("muted", "↳ (no output)");
-}
-
-function truncationHint(
-  details: {
-    matchLimitReached?: number;
-    truncation?: {
-      truncated?: boolean;
-      maxBytes?: number;
-    };
-    linesTruncated?: boolean;
-  }
-  | undefined,
-): string {
-  const parts: string[] = [];
-  if (details?.matchLimitReached) {
-    parts.push(`${details.matchLimitReached} match limit`);
-  }
-  const truncation = details?.truncation;
-  if (truncation?.truncated) {
-    parts.push(`${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit`);
-  }
-  if (details?.linesTruncated) {
-    parts.push("some lines truncated");
-  }
-  return parts.length > 0 ? ` • truncated: ${parts.join(", ")}` : "";
 }
 
 function countTextLines(value: unknown): number {
@@ -779,7 +722,7 @@ function formatReadSummary(
 function formatSearchSummary(
   lines: string[],
   unitLabel: string,
-  details: { truncation?: { truncated?: boolean } } | undefined,
+  details: GrepToolDetails | FindToolDetails | LsToolDetails | undefined,
   theme: RenderTheme,
   showTruncationHints: boolean,
   pluralLabel?: string,
@@ -807,36 +750,6 @@ function formatBashSummary(
     "muted",
     `↳ ${lineCount} ${pluralize(lineCount, "line")} returned`,
   );
-}
-
-function formatBashTruncationHints(
-  details: BashToolDetails | undefined,
-  theme: RenderTheme,
-  sanitize: UntrustedTextSanitizer = sanitizeAnsiForThemedOutput,
-): string {
-  if (!details) {
-    return "";
-  }
-
-  const hints: string[] = [];
-  const truncation = details.truncation;
-  if (truncation?.truncated) {
-    // Counts mirror the stock bash renderer: which limit was hit and how much survived.
-    hints.push(
-      truncation.truncatedBy === "bytes"
-        ? `${truncation.outputLines} lines shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`
-        : `showing ${truncation.outputLines} of ${truncation.totalLines} lines`,
-    );
-  }
-  if (details.fullOutputPath) {
-    hints.push(`full output: ${sanitize(details.fullOutputPath)}`);
-  } else if (details.fullOutputError) {
-    hints.push(`could not save full output: ${sanitize(details.fullOutputError)}`);
-  }
-  if (hints.length === 0) {
-    return "";
-  }
-  return `\n${theme.fg("warning", `(${hints.join(" • ")})`)}`;
 }
 
 function getBashPreviewLineLimit(
