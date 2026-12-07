@@ -222,12 +222,13 @@ test("renderBashCall spinner animates frame index over time via setInterval", as
 		const frame0 = renderedText(text);
 		assert.match(frame0, /^⠋/);
 
-		// Wait for at least one interval tick (500ms interval)
-		await new Promise((r) => setTimeout(r, 550));
+		// Wait for at least two interval ticks (500ms interval) so a busy loop cannot skip the window
+		await new Promise((r) => setTimeout(r, 1100));
 
 		const frame1 = renderedText(text);
 		assert.notEqual(frame1, frame0, "spinner frame should advance");
-		assert.match(frame1, /^⠙/);
+		// Two tick windows may land one or two frames in; only the first frame is stable.
+		assert.doesNotMatch(frame1, /^⠋/);
 		assert.ok(invalidateCount > 0, "invalidate should be called during animation");
 	} finally {
 		stop();

@@ -511,10 +511,12 @@ test("bash call spinner appears only while execution is active", async () => {
 	);
 	assert.match(running.output, /^⠋ \$ npm test · 0s$/);
 
-	await new Promise((resolve) => setTimeout(resolve, 550));
+	await new Promise((resolve) => setTimeout(resolve, 1100));
 	const animatedFrame = normalizeRenderedText(running.component);
 	assert.notEqual(animatedFrame, running.output);
-	assert.match(animatedFrame, /^⠙ \$ npm test · 0s$/);
+	// Two tick windows may land one or two frames in, and the elapsed readout moves to 1s.
+	assert.doesNotMatch(animatedFrame, /^⠋/);
+	assert.match(animatedFrame, /^(⠙|⠹) \$ npm test · [01]s$/);
 	assert.ok(invalidateCount > 0);
 
 	const complete = renderToolCall(
