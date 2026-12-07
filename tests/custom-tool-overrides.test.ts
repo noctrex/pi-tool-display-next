@@ -164,7 +164,7 @@ test("enabled generic custom override renders configured tools and leaves others
 	assert.ok(enabled?.renderCall && enabled.renderResult, "enabled custom tool claimed");
 
 	assert.equal(renderToText(enabled.renderCall?.({ query: "Widget", limit: 5 }, createTheme())), "ide_find_symbol (2 args)");
-	assert.equal(renderToolResult(enabled, "alpha\nbeta\ngamma\n"), "↳ 3 lines returned • Ctrl+O to expand");
+	assert.equal(renderToolResult(enabled, "alpha\nbeta\ngamma\n"), "↳ 3 lines returned • ctrl+o to expand");
 
 	const sentinel = Symbol("next");
 	assert.equal(stub.resolvers[0]("disabled_noisy_tool", () => sentinel), sentinel, "disabled override passes through");
@@ -272,7 +272,7 @@ test("generic custom tool preview mode supports collapsed previews, expanded pre
 
 	assert.equal(
 		renderToolResult(preview, "alpha\nbeta\ngamma\ndelta\n"),
-		"alpha\nbeta\n... (2 more lines • Ctrl+O to expand)",
+		"alpha\nbeta\n... (2 more lines • ctrl+o to expand)",
 	);
 	assert.equal(
 		renderToolResult(preview, "alpha\nbeta\ngamma\ndelta\n", { expanded: true }),

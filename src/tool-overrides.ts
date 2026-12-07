@@ -8,8 +8,8 @@ import type {
   ReadToolDetails,
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_MAX_BYTES, formatSize } from "@earendil-works/pi-coding-agent";
-import { Container, Spacer, Text } from "@earendil-works/pi-tui";
+import { DEFAULT_MAX_BYTES, formatSize, keyText } from "@earendil-works/pi-coding-agent";
+import { Container, Spacer, Text, type Keybinding } from "@earendil-works/pi-tui";
 import { renderBashCall } from "./bash-display.js";
 import { codemodeRenderers, type CodemodeNextRenderers } from "./codemode-display.js";
 import { logToolDisplayDebug } from "./debug-logger.js";
@@ -93,6 +93,8 @@ interface ToolRenderContextLike {
   expanded?: boolean;
   /** Recorded execution time pi provides once the result is final (undefined while partial). */
   durationMs?: number;
+  /** Keybinding formatter injected through pi's render context; preferred over the package import. */
+  keyHint?: (keybinding: Keybinding, description: string) => string;
 }
 
 /** Shape returned by the registerToolRenderer resolver for a claimed tool. */
@@ -167,15 +169,36 @@ function captureExistingWriteContent(
   };
 }
 
-function formatExpandHint(theme: RenderTheme): string {
-  return theme.fg("muted", " • Ctrl+O to expand");
+type KeyHintFormatter = (keybinding: Keybinding, description: string) => string;
+
+/**
+ * Fallback when the render context carries no injected formatter. Plain text on
+ * purpose: pi always injects its styled formatter through the render context,
+ * so this only serves direct calls (unit tests, standalone imports) where the
+ * keybinding registry may be uninitialized — `ctrl+o` is the documented default.
+ */
+function safeKeyHint(keybinding: Keybinding, description: string): string {
+  return `${keyText(keybinding) || "ctrl+o"} ${description}`.trim();
 }
 
-function formatTruncationHint(remaining: number, expanded: boolean, theme: RenderTheme): string {
+function resolveKeyHint(context: { keyHint?: KeyHintFormatter } | undefined): KeyHintFormatter {
+  return context?.keyHint ?? safeKeyHint;
+}
+
+function formatExpandHint(theme: RenderTheme, formatHint: KeyHintFormatter = safeKeyHint): string {
+  return theme.fg("muted", " • ") + formatHint("app.tools.expand", "to expand");
+}
+
+function formatTruncationHint(
+  remaining: number,
+  expanded: boolean,
+  theme: RenderTheme,
+  formatHint: KeyHintFormatter = safeKeyHint,
+): string {
   if (remaining <= 0) {
     return "";
   }
-  const hint = expanded ? "" : " • Ctrl+O to expand";
+  const hint = expanded ? "" : ` • ${formatHint("app.tools.expand", "to expand")}`;
   return `\n${theme.fg("muted", `... (${remaining} more ${pluralize(remaining, "line")}${hint})`)}`;
 }
 
@@ -203,6 +226,7 @@ function buildPreviewText(
   theme: RenderTheme,
   expanded: boolean,
   sanitize: UntrustedTextSanitizer = sanitizeAnsiForThemedOutput,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): string {
   if (lines.length === 0) {
     return theme.fg("muted", "↳ (no output)");
@@ -215,7 +239,7 @@ function buildPreviewText(
   let text = shown
     .map((line) => theme.fg("toolOutput", sanitize(line)))
     .join("\n");
-  text += formatTruncationHint(remaining, expanded, theme);
+  text += formatTruncationHint(remaining, expanded, theme, formatHint);
   return text;
 }
 
@@ -589,6 +613,7 @@ interface PreviewHintContext {
   theme: RenderTheme;
   options: ToolRenderResultOptions;
   details: unknown;
+  keyHint?: KeyHintFormatter;
 }
 
 interface McpPreviewHintContext extends PreviewHintContext {
@@ -604,11 +629,11 @@ function handlePartialResult(
 }
 
 function renderSearchPreview(ctx: PreviewHintContext, expandedOnly = false): Text {
-  return renderPreviewText(ctx.lines, ctx.config, ctx.theme, ctx.options, (p) => appendPreviewHints(p, ctx), expandedOnly);
+  return renderPreviewText(ctx.lines, ctx.config, ctx.theme, ctx.options, (p) => appendPreviewHints(p, ctx), expandedOnly, ctx.keyHint);
 }
 
 function renderMcpPreview(ctx: McpPreviewHintContext, expandedOnly = false): Text {
-  return renderPreviewText(ctx.lines, ctx.config, ctx.theme, ctx.options, (p) => appendMcpPreviewHints(p, ctx), expandedOnly);
+  return renderPreviewText(ctx.lines, ctx.config, ctx.theme, ctx.options, (p) => appendMcpPreviewHints(p, ctx), expandedOnly, ctx.keyHint);
 }
 
 function formatRtkSummarySuffix(params: RtkHintParams): string {
@@ -723,12 +748,13 @@ function renderPreviewText(
   options: ToolRenderResultOptions,
   appendHints: (preview: string) => string,
   expandedOnly: boolean = false,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
   const useExpanded = expandedOnly || options.expanded;
   const maxLines = useExpanded
     ? getExpandedPreviewLineLimit(lines, config)
     : config.previewLines;
-  const preview = buildPreviewText(lines, maxLines, theme, useExpanded, resolveUntrustedTextSanitizer(config));
+  const preview = buildPreviewText(lines, maxLines, theme, useExpanded, resolveUntrustedTextSanitizer(config), formatHint);
   return textResult(appendHints(preview));
 }
 
@@ -847,8 +873,9 @@ function renderBashPreviewWithHints(
   theme: RenderTheme,
   options: ToolRenderResultOptions,
   details: BashToolDetails | undefined,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
-  let preview = buildPreviewText(lines, maxLines, theme, options.expanded, resolveUntrustedTextSanitizer(config));
+  let preview = buildPreviewText(lines, maxLines, theme, options.expanded, resolveUntrustedTextSanitizer(config), formatHint);
   if (config.showTruncationHints) {
     preview += formatBashTruncationHints(details, theme);
   }
@@ -880,12 +907,13 @@ function renderBashLivePreview(
   config: ToolDisplayConfig,
   theme: RenderTheme,
   details: BashToolDetails | undefined,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
   const prepared = prepareBashLivePreview(rawOutput, options, config);
   if (!prepared) {
     return textResult("");
   }
-  return renderBashPreviewWithHints(prepared.lines, prepared.maxLines, config, theme, options, details);
+  return renderBashPreviewWithHints(prepared.lines, prepared.maxLines, config, theme, options, details, formatHint);
 }
 
 function renderBashErrorResult(
@@ -894,6 +922,7 @@ function renderBashErrorResult(
   config: ToolDisplayConfig,
   theme: RenderTheme,
   details: BashToolDetails | undefined,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
   const lines = prepareOutputLines(rawOutput, options);
   let text = theme.fg("error", "↳ command failed");
@@ -905,7 +934,7 @@ function renderBashErrorResult(
       text += `\n${shown
         .map((line) => theme.fg("error", resolveUntrustedTextSanitizer(config)(line)))
         .join("\n")}`;
-      text += formatTruncationHint(remaining, options.expanded, theme);
+      text += formatTruncationHint(remaining, options.expanded, theme, formatHint);
     }
   }
 
@@ -927,6 +956,7 @@ function renderSearchResult(
   unitLabel: string,
   details: GrepToolDetails | FindToolDetails | LsToolDetails | undefined,
   pluralLabel?: string,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
   if (options.isPartial) {
     return partialResultText(theme, "running...");
@@ -938,7 +968,7 @@ function renderSearchResult(
     return textResult(theme.fg("muted", "↳ output hidden"));
   }
 
-  const hintCtx: PreviewHintContext = { lines, config, theme, options, details };
+  const hintCtx: PreviewHintContext = { lines, config, theme, options, details, keyHint: formatHint };
 
   if (config.searchOutputMode === "count") {
     if (options.expanded) {
@@ -953,7 +983,7 @@ function renderSearchResult(
       config.showTruncationHints,
       pluralLabel,
     );
-    summary += formatExpandHint(theme);
+    summary += formatExpandHint(theme, formatHint);
     summary += formatRtkSummarySuffix({ details, config, theme });
     return textResult(summary);
   }
@@ -1041,6 +1071,7 @@ function renderMcpResult(
   config: ToolDisplayConfig,
   theme: RenderTheme,
   hiddenLabel = "output hidden (classified as MCP)",
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
   const partial = handlePartialResult(options, theme, "running...");
   if (partial) {
@@ -1053,7 +1084,7 @@ function renderMcpResult(
 
   const lines = prepareOutputLines(extractTextOutput(result), options);
   const truncation = getMcpTruncationDetails(result.details);
-  const mcpCtx: McpPreviewHintContext = { lines, config, theme, options, details: result.details, truncation };
+  const mcpCtx: McpPreviewHintContext = { lines, config, theme, options, details: result.details, truncation, keyHint: formatHint };
 
   if (config.mcpOutputMode === "summary") {
     if (options.expanded) {
@@ -1191,7 +1222,8 @@ function renderReadDisplayResult(
   options: ToolRenderResultOptions,
   config: ToolDisplayConfig,
   theme: RenderTheme,
- ): Text {
+  formatHint: KeyHintFormatter = safeKeyHint,
+): Text {
   if (options.isPartial) {
     return partialResultText(theme, "reading...");
   }
@@ -1203,7 +1235,7 @@ function renderReadDisplayResult(
   const details = result.details as ReadToolDetails | undefined;
   const rawOutput = extractTextOutput(result);
   const lines = prepareOutputLines(rawOutput, options);
-  const hintCtx: PreviewHintContext = { lines, config, theme, options, details };
+  const hintCtx: PreviewHintContext = { lines, config, theme, options, details, keyHint: formatHint };
 
   if (config.readOutputMode === "summary") {
     if (options.expanded) {
@@ -1219,7 +1251,7 @@ function renderReadDisplayResult(
       theme,
       config.showTruncationHints,
     );
-    summary += formatExpandHint(theme);
+    summary += formatExpandHint(theme, formatHint);
     summary += formatRtkSummarySuffix({ details: result.details, config, theme });
     return textResult(summary);
   }
@@ -1494,8 +1526,8 @@ function resolveToolRenderers(
       renderCall(args, theme) {
         return formatMcpCallLine(toolName, mcpCandidate.label, toRecord(args), theme, resolveUntrustedTextSanitizer(getConfig()));
       },
-      renderResult(result, options, theme) {
-        return renderMcpResult(result as ToolRenderInput, options, getConfig(), theme);
+      renderResult(result, options, theme, context) {
+        return renderMcpResult(result as ToolRenderInput, options, getConfig(), theme, undefined, resolveKeyHint(context));
       },
     };
   }
@@ -1565,12 +1597,12 @@ function adapterRenderers(
   if (adapter.renderResult) {
     renderers.renderResult = adapter.renderResult;
   } else if (kind === "read") {
-    renderers.renderResult = (result, options, theme) => renderReadDisplayResult(result, options, getConfig(), theme);
+    renderers.renderResult = (result, options, theme, context) => renderReadDisplayResult(result, options, getConfig(), theme, resolveKeyHint(context));
   } else if (kind === "edit") {
     renderers.renderResult = (result, options, theme, context) =>
       renderEditDisplayResult(result as ToolRenderInput & { isError?: boolean }, options, theme, context, adapter, getConfig);
   } else if (kind === "mcp") {
-    renderers.renderResult = (result, options, theme) => renderMcpResult(result as ToolRenderInput, options, getConfig(), theme);
+    renderers.renderResult = (result, options, theme, context) => renderMcpResult(result as ToolRenderInput, options, getConfig(), theme, undefined, resolveKeyHint(context));
   }
 
   if (kind === "edit") {
@@ -1587,8 +1619,9 @@ function renderSearchToolResultWithConfig(
   getConfig: ConfigGetter,
   unitLabel: string,
   pluralLabel?: string,
+  formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
-  return renderSearchResult(result as never, options, getConfig(), theme, unitLabel, result.details, pluralLabel);
+  return renderSearchResult(result as never, options, getConfig(), theme, unitLabel, result.details, pluralLabel, formatHint);
 }
 
 function buildSearchCallSuffix(args: Record<string, unknown>): { scope: string; limitSuffix: string } {
@@ -1604,8 +1637,8 @@ function searchRenderers(toolName: "grep" | "find" | "ls", getConfig: ConfigGett
         const limitSuffix = args.limit !== undefined ? ` limit ${args.limit}` : "";
         return formatSearchCallLine("grep", `/${args.pattern}/`, ` in ${scope}${globSuffix}${limitSuffix}`, theme, resolveUntrustedTextSanitizer(getConfig()));
       },
-      renderResult(result, options, theme) {
-        return renderSearchToolResultWithConfig(result, options, theme, getConfig, "match", "matches");
+      renderResult(result, options, theme, context) {
+        return renderSearchToolResultWithConfig(result, options, theme, getConfig, "match", "matches", resolveKeyHint(context));
       },
     };
   }
@@ -1616,8 +1649,8 @@ function searchRenderers(toolName: "grep" | "find" | "ls", getConfig: ConfigGett
         const { scope, limitSuffix } = buildSearchCallSuffix(args);
         return formatSearchCallLine("find", args.pattern as string, ` in ${scope}${limitSuffix}`, theme, resolveUntrustedTextSanitizer(getConfig()));
       },
-      renderResult(result, options, theme) {
-        return renderSearchToolResultWithConfig(result, options, theme, getConfig, "result");
+      renderResult(result, options, theme, context) {
+        return renderSearchToolResultWithConfig(result, options, theme, getConfig, "result", undefined, resolveKeyHint(context));
       },
     };
   }
@@ -1627,8 +1660,8 @@ function searchRenderers(toolName: "grep" | "find" | "ls", getConfig: ConfigGett
       const { scope, limitSuffix } = buildSearchCallSuffix(args);
       return formatSearchCallLine("ls", scope, limitSuffix, theme, resolveUntrustedTextSanitizer(getConfig()));
     },
-    renderResult(result, options, theme) {
-      return renderSearchToolResultWithConfig(result, options, theme, getConfig, "entry", "entries");
+    renderResult(result, options, theme, context) {
+      return renderSearchToolResultWithConfig(result, options, theme, getConfig, "entry", "entries", resolveKeyHint(context));
     },
   };
 }
@@ -1698,13 +1731,14 @@ function renderBashDisplayResult(
   const config = getConfig();
   const details = result.details as BashToolDetails | undefined;
   const rawOutput = extractTextOutput(result);
+  const formatHint = resolveKeyHint(context);
 
   if (options.isPartial) {
-    return renderBashLivePreview(rawOutput, options, config, theme, details);
+    return renderBashLivePreview(rawOutput, options, config, theme, details, formatHint);
   }
 
   if (isToolError(result, context)) {
-    return renderBashErrorResult(rawOutput, options, config, theme, details);
+    return renderBashErrorResult(rawOutput, options, config, theme, details, formatHint);
   }
 
   const lines = prepareOutputLines(rawOutput, options);
@@ -1720,7 +1754,7 @@ function renderBashDisplayResult(
   if (config.bashOutputMode === "summary") {
     if (options.expanded) {
       const maxLines = getExpandedPreviewLineLimit(lines, config);
-      return renderBashPreviewWithHints(lines, maxLines, config, theme, options, details);
+      return renderBashPreviewWithHints(lines, maxLines, config, theme, options, details, formatHint);
     }
 
     let summary = formatBashSummary(
@@ -1729,7 +1763,7 @@ function renderBashDisplayResult(
       theme,
       config.showTruncationHints,
     );
-    summary += formatExpandHint(theme);
+    summary += formatExpandHint(theme, formatHint);
     if (config.showTruncationHints) {
       summary += formatBashTruncationHints(details, theme);
     }
@@ -1740,7 +1774,7 @@ function renderBashDisplayResult(
     const maxLines = options.expanded
       ? getExpandedPreviewLineLimit(lines, config)
       : config.previewLines;
-    return renderBashPreviewWithHints(lines, maxLines, config, theme, options, details);
+    return renderBashPreviewWithHints(lines, maxLines, config, theme, options, details, formatHint);
   }
 
   if (!options.expanded && config.bashCollapsedLines === 0) {
@@ -1754,7 +1788,7 @@ function renderBashDisplayResult(
   const maxLines = options.expanded
     ? lines.length
     : config.bashCollapsedLines;
-  let text = buildPreviewText(lines, maxLines, theme, options.expanded);
+  let text = buildPreviewText(lines, maxLines, theme, options.expanded, resolveUntrustedTextSanitizer(config), formatHint);
   if (config.showTruncationHints) {
     text += formatBashTruncationHints(details, theme);
   }
@@ -1771,8 +1805,8 @@ function builtInRenderers(
       renderCall(args, theme) {
         return renderReadDisplayCall(args, theme, {}, resolveUntrustedTextSanitizer(getConfig()));
       },
-      renderResult(result, options, theme) {
-        return renderReadDisplayResult(result, options, getConfig(), theme);
+      renderResult(result, options, theme, context) {
+        return renderReadDisplayResult(result, options, getConfig(), theme, resolveKeyHint(context));
       },
     };
   }

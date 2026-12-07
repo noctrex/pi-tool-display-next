@@ -28,7 +28,7 @@ interface RenderCallContextLike {
 interface ResolvedRenderersLike {
 	name: string;
 	renderCall?: (args: unknown, theme: RenderThemeLike, context: RenderCallContextLike) => RenderComponentLike;
-	renderResult?: (result: unknown, options: unknown, theme: unknown) => RenderComponentLike;
+	renderResult?: (result: unknown, options: unknown, theme: unknown, context?: unknown) => RenderComponentLike;
 	renderShell?: unknown;
 }
 
@@ -94,6 +94,20 @@ test("search summaries include truncation detail counts", async () => {
 		},
 	});
 	assert.match(rendered, /• truncated: 100 match limit, \d+(\.\d+)?KB limit, some lines truncated/);
+});
+
+test("expand hints prefer the keyHint formatter injected through the render context", async () => {
+	const config = buildConfig({ bashOutputMode: "summary" });
+	const stub = createExtensionApiStub();
+	registerToolDisplayOverrides(stub.api, () => config);
+	const bash = claimRenderers(stub, "bash");
+
+	// A remapped keybinding reaches the hint through pi's injected formatter.
+	const rendered = renderToolResult(bash, {
+		text: "alpha\nbeta\ngamma\n",
+		keyHint: (keybinding: string, description: string) => `${keybinding.toUpperCase()} ${description}`,
+	});
+	assert.match(rendered, /• APP\.TOOLS\.EXPAND to expand/);
 });
 
 function buildConfig(overrides: Partial<ToolDisplayConfig>): ToolDisplayConfig {
@@ -167,10 +181,12 @@ function renderToolResult(
 				expanded?: boolean;
 				isPartial?: boolean;
 				isError?: boolean;
+				keyHint?: (keybinding: string, description: string) => string;
 		  },
 ): string {
 	assert.ok(renderers?.renderResult, `expected renderResult for '${renderers?.name ?? "unknown"}'`);
 	const payload = typeof input === "string" ? { text: input } : input;
+	const context = payload.keyHint ? { keyHint: payload.keyHint } : undefined;
 	return normalizeRenderedText(
 		renderers.renderResult(
 			{
@@ -180,6 +196,7 @@ function renderToolResult(
 			},
 			{ isPartial: payload.isPartial ?? false, expanded: payload.expanded ?? false },
 			createTheme(),
+			context,
 		),
 	);
 }
@@ -227,23 +244,23 @@ test("current local-style config keeps read/search/MCP output modes distinct", a
 
 	assert.equal(
 		renderToolResult(read, "alpha\nbeta\n"),
-		"↳ loaded 2 lines • Ctrl+O to expand",
+		"↳ loaded 2 lines • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(grep, "a.txt:1\nb.txt:2\n"),
-		"↳ 2 matches returned • Ctrl+O to expand",
+		"↳ 2 matches returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(find, "a.txt\nb.txt\n"),
-		"↳ 2 results returned • Ctrl+O to expand",
+		"↳ 2 results returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(ls, "a.txt\nb.txt\n"),
-		"↳ 2 entries returned • Ctrl+O to expand",
+		"↳ 2 entries returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(mcp, "one\ntwo\n"),
-		"↳ 2 lines returned • Ctrl+O to expand",
+		"↳ 2 lines returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(read, {
@@ -290,7 +307,7 @@ test("read-only claim config keeps summary line counts confined to read", async 
 	assert.equal(stub.resolvers[0]("grep", () => sentinel), sentinel, "grep not claimed");
 	assert.equal(
 		renderToolResult(read, "single line\n"),
-		"↳ loaded 1 line • Ctrl+O to expand",
+		"↳ loaded 1 line • ctrl+o to expand",
 	);
 });
 
@@ -313,21 +330,21 @@ test("showTruncationHints=false suppresses backend truncation summaries across r
 			text: "alpha\n",
 			details: { truncation: { truncated: true } },
 		}),
-		"↳ loaded 1 line • Ctrl+O to expand",
+		"↳ loaded 1 line • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(grep, {
 			text: "a.txt:1\n",
 			details: { truncation: { truncated: true } },
 		}),
-		"↳ 1 match returned • Ctrl+O to expand",
+		"↳ 1 match returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(mcp, {
 			text: "alpha\n",
 			details: { truncation: { truncated: true } },
 		}),
-		"↳ 1 line returned • Ctrl+O to expand",
+		"↳ 1 line returned • ctrl+o to expand",
 	);
 });
 
@@ -433,7 +450,7 @@ test("bash output modes stay distinct across opencode, summary, and preview", as
 	registerToolDisplayOverrides(opencodeStub.api, () => opencodeConfig);
 	assert.equal(
 		renderToolResult(claimRenderers(opencodeStub, "bash"), output),
-		"alpha\n... (2 more lines • Ctrl+O to expand)",
+		"alpha\n... (2 more lines • ctrl+o to expand)",
 	);
 
 	const summaryConfig = buildConfig({
@@ -445,7 +462,7 @@ test("bash output modes stay distinct across opencode, summary, and preview", as
 	const bash = claimRenderers(summaryStub, "bash");
 	assert.equal(
 		renderToolResult(bash, output),
-		"↳ 3 lines returned • Ctrl+O to expand",
+		"↳ 3 lines returned • ctrl+o to expand",
 	);
 	assert.equal(
 		renderToolResult(bash, {
@@ -464,7 +481,7 @@ test("bash output modes stay distinct across opencode, summary, and preview", as
 	registerToolDisplayOverrides(previewStub.api, () => previewConfig);
 	assert.equal(
 		renderToolResult(claimRenderers(previewStub, "bash"), output),
-		"alpha\nbeta\n... (1 more line • Ctrl+O to expand)",
+		"alpha\nbeta\n... (1 more line • ctrl+o to expand)",
 	);
 });
 
@@ -542,7 +559,7 @@ test("bash render shows live partial output once streaming begins", async () => 
 			text: "alpha\nbeta\ngamma\n",
 			isPartial: true,
 		}),
-		"alpha\nbeta\n... (1 more line • Ctrl+O to expand)",
+		"alpha\nbeta\n... (1 more line • ctrl+o to expand)",
 	);
 });
 
@@ -561,7 +578,7 @@ test("bash live partial output respects opencode collapse settings", async () =>
 			text: "alpha\nbeta\ngamma\n",
 			isPartial: true,
 		}),
-		"alpha\n... (2 more lines • Ctrl+O to expand)",
+		"alpha\n... (2 more lines • ctrl+o to expand)",
 	);
 });
 

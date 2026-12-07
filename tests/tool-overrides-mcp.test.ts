@@ -320,7 +320,7 @@ test("resolver overrides native renderers of pi-mcp-adapter style tools", () => 
 	);
 
 	assert.equal(callText, "MCP call filesystem:read_file (2 args)");
-	assert.equal(resultText, "↳ 2 lines returned • Ctrl+O to expand");
+	assert.equal(resultText, "↳ 2 lines returned • ctrl+o to expand");
 });
 
 // ─── Config Controls ─────────────────────────────────────────────────────────

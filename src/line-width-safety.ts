@@ -1,3 +1,4 @@
+import { keyText } from "@earendil-works/pi-coding-agent";
 import { normalizeDiffRenderWidth } from "./diff-presentation.js";
 import { pluralize } from "./render-utils.js";
 
@@ -72,8 +73,9 @@ export function buildCollapsedDiffHintText(
 			? `${options.hiddenHunks} ${pluralize(options.hiddenHunks, "hunk")}`
 			: undefined;
 
+		const expandKeys = keyText("app.tools.expand") || "ctrl+o";
 		const candidates = [
-			`… (${[remainingText, hiddenHunksText, "Ctrl+O to expand"].filter(Boolean).join(" • ")})`,
+			`… (${[remainingText, hiddenHunksText, `${expandKeys} to expand`].filter(Boolean).join(" • ")})`,
 			`… (${[remainingText, hiddenHunksText].filter(Boolean).join(" • ")})`,
 			`… (${[shortRemainingText, shortHiddenHunksText].filter(Boolean).join(" • ")})`,
 			options.hiddenHunks > 0

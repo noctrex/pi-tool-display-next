@@ -31,7 +31,7 @@ interface ThemeLike {
 }
 
 function formatExpandHint(theme: ThemeLike): string {
-  return theme.fg("muted", " • Ctrl+O to expand");
+  return theme.fg("muted", " • ctrl+o to expand");
 }
 
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ function formatExpandHint(theme: ThemeLike): string {
 
 test("formatExpandHint: pass-through theme returns plain hint string", () => {
   const theme: ThemeLike = { fg: (_color, text) => text };
-  assert.equal(formatExpandHint(theme), " • Ctrl+O to expand");
+  assert.equal(formatExpandHint(theme), " • ctrl+o to expand");
 });
 
 test("formatExpandHint: ANSI-wrapping theme wraps with color codes", () => {
@@ -49,7 +49,7 @@ test("formatExpandHint: ANSI-wrapping theme wraps with color codes", () => {
   };
   const result = formatExpandHint(theme);
   assert.match(result, /^\x1b\[38;2;200;200;200m\[muted\]/);
-  assert.match(result, /Ctrl\+O to expand/);
+  assert.match(result, /ctrl\+o to expand/);
   assert.match(result, /\x1b\[0m$/);
 });
 
@@ -60,7 +60,7 @@ test("formatExpandHint: theme returning empty string", () => {
 
 test("formatExpandHint: theme returning custom prefix", () => {
   const theme: ThemeLike = { fg: (_color, text) => `[[${text}]]` };
-  assert.equal(formatExpandHint(theme), "[[ • Ctrl+O to expand]]");
+  assert.equal(formatExpandHint(theme), "[[ • ctrl+o to expand]]");
 });
 
 // ---------------------------------------------------------------------------
@@ -618,7 +618,7 @@ test("buildCollapsedDiffHintText: wide width shows full hint with lines and hunk
   );
   assert.equal(
     hint,
-    "… (42 more diff lines • 3 more hunks • Ctrl+O to expand)",
+    "… (42 more diff lines • 3 more hunks • ctrl+o to expand)",
   );
 });
 
@@ -628,7 +628,7 @@ test("buildCollapsedDiffHintText: remaining lines only, no hunks", () => {
     80,
     codePointWidthOps,
   );
-  assert.equal(hint, "… (10 more diff lines • Ctrl+O to expand)");
+  assert.equal(hint, "… (10 more diff lines • ctrl+o to expand)");
 });
 
 test("buildCollapsedDiffHintText: zero remaining lines and zero hunks", () => {
@@ -638,7 +638,7 @@ test("buildCollapsedDiffHintText: zero remaining lines and zero hunks", () => {
     codePointWidthOps,
   );
   // "0 more diff lines" passed to pluralize → "0 more diff lines"
-  assert.equal(hint, "… (0 more diff lines • Ctrl+O to expand)");
+  assert.equal(hint, "… (0 more diff lines • ctrl+o to expand)");
 });
 
 test("buildCollapsedDiffHintText: narrow width forces shorter variants", () => {
@@ -649,7 +649,7 @@ test("buildCollapsedDiffHintText: narrow width forces shorter variants", () => {
   );
   assert.ok(codePointWidthOps.measure(hint) <= 40);
   assert.match(hint, /3970/);
-  // With ~40 chars, it should drop the Ctrl+O hint
+  // With ~40 chars, it should drop the expand hint
   assert.doesNotMatch(hint, /Ctrl\+O/);
 });
 
