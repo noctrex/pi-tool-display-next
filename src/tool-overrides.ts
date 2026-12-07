@@ -91,6 +91,8 @@ interface ToolRenderContextLike {
   isError?: boolean;
   isPartial?: boolean;
   expanded?: boolean;
+  /** Recorded execution time pi provides once the result is final (undefined while partial). */
+  durationMs?: number;
 }
 
 /** Shape returned by the registerToolRenderer resolver for a claimed tool. */

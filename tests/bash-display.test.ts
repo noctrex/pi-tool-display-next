@@ -18,6 +18,7 @@ interface BashCallRenderContextLike {
 	invalidate(): void;
 	lastComponent?: unknown;
 	state?: unknown;
+	durationMs?: number;
 }
 
 /** Pass-through theme that returns text unchanged */
@@ -238,13 +239,17 @@ test("renderBashCall stops spinner and clears timer when shouldSpin becomes fals
 
 	assert.match(renderedText(text), /^⠋/);
 
+	// Deterministic clock: pin startedAt before the final render.
+	const spinnerState = state[BASH_SPINNER_STATE_KEY] as Record<string, unknown>;
+	spinnerState.startedAt = Date.now() - 61000;
+
 	// Transition to complete state via stop
 	stop();
-	assert.equal(renderedText(text), "$ npm test");
+	assert.equal(renderedText(text), "$ npm test · took 1m 1s");
 
 	// Wait to verify no further animation
 	await new Promise((r) => setTimeout(r, 100));
-	assert.equal(renderedText(text), "$ npm test", "no spinner after completion");
+	assert.equal(renderedText(text), "$ npm test · took 1m 1s", "no spinner after completion");
 });
 
 test("renderBashCall reuses existing spinner state from context.state", () => {
@@ -360,7 +365,7 @@ test("multiple concurrent bash calls have independent spinner states", () => {
 
 		// Complete stateA independently (spinner stops for A)
 		stopA();
-		assert.equal(renderedText(textA), "$ npm test", "A spinner stopped after stopA");
+		assert.match(renderedText(textA), /^\$ npm test · took \d+\.\ds$/, "A spinner stopped after stopA");
 
 		// stateB should still show spinner prefix (frame may not have advanced yet)
 		assert.match(renderedText(textB), /^⠋/, "B should still show spinner after A completed");
@@ -544,4 +549,118 @@ test("bash header shellPath is sanitized in strict mode", () => {
 	const output = renderedSingleLine(text);
 	assert.equal(output.includes(ESC), false, `ESC survived shellPath: ${JSON.stringify(output)}`);
 	assert.ok(output.includes("pwsh"), "shell name survives");
+});
+
+// ─── Finished Duration (took suffix) ────────────────────────────────────────────
+
+const BASH_SPINNER_FINISHED_KEY = "__piToolDisplayBashSpinnerFinishedMs";
+
+test("final render shows took duration from context.durationMs", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, durationMs: 12300 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 12.3s");
+});
+
+test("took duration formats sub-second values with one decimal", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, durationMs: 3123 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 3.1s");
+});
+
+test("took duration formats hours", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, durationMs: 7385000 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 2h 3m");
+});
+
+test("took duration renders zero as 0.0s", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, durationMs: 0 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 0.0s");
+});
+
+test("final render prefers durationMs over the spinner clock", () => {
+	const state: Record<string, unknown> = {};
+	state[BASH_SPINNER_STATE_KEY] = { frameIndex: 0, startedAt: Date.now() - 61000 };
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, state, durationMs: 500 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 0.5s");
+});
+
+test("final render falls back to the spinner clock when durationMs is missing", () => {
+	const state: Record<string, unknown> = {};
+	// A spin render first: state lives in the module map, the carrier's key is only a mirror.
+	renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: true, state }),
+	);
+	const spinnerState = state[BASH_SPINNER_STATE_KEY] as Record<string, unknown>;
+	spinnerState.startedAt = Date.now() - 61000;
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, state }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 1m 1s");
+});
+
+test("final render without durationMs and without spinner clock shows no suffix", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false }),
+	);
+	assert.equal(renderedText(text), "$ npm test");
+});
+
+test("reloaded session shows took from durationMs even though execution never started here", () => {
+	const text = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: false, isPartial: false, durationMs: 61000 }),
+	);
+	assert.equal(renderedText(text), "$ npm test · took 1m 1s");
+});
+
+test("took suffix survives re-renders when durationMs is absent (abort path)", () => {
+	const state: Record<string, unknown> = {};
+	renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: true, state }),
+	);
+	const spinnerState = state[BASH_SPINNER_STATE_KEY] as Record<string, unknown>;
+	spinnerState.startedAt = Date.now() - 61000;
+
+	const first = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, state }),
+	);
+	assert.equal(renderedText(first), "$ npm test · took 1m 1s");
+
+	// Second final render: the spinner state is gone, the frozen carrier value keeps the suffix.
+	const second = renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, state }),
+	);
+	assert.equal(renderedText(second), "$ npm test · took 1m 1s");
+	assert.equal(state[BASH_SPINNER_FINISHED_KEY], 61000, "frozen duration stored in the state carrier");
 });

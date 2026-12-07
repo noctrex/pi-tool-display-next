@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bash rows keep the elapsed timer after completion: the header now shows `· took 12.3s` (sub-second precision under a minute, then `1m 20s` / `2h 3m`) instead of dropping the timer once the spinner stops. The value comes from pi's monotonic `durationMs` render-context field, so it also appears on reloaded sessions; without it (e.g. an aborted command) the spinner's own clock is used and frozen across re-renders.
 - Pi 1.8.0 compatibility for the Pi 1.6.0 render contract: `Component.render()` now returns `readonly string[]`, and `Container` reuses one cached array across frames.
 - Types that consume render output accept readonly arrays (`previewLines`, the user message box pipeline, `ZellijModalContentRenderer`, and the settings modal); no code path mutates arrays returned by Pi components.
 - Verified: typecheck and the full test suite pass against both `@earendil-works/pi-coding-agent` 1.5.0 and 1.8.0.

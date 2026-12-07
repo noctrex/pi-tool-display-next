@@ -448,7 +448,8 @@ test("bash call spinner appears only while execution is active", async () => {
 			isPartial: false,
 		},
 	);
-	assert.equal(complete.output, "$ npm test");
+	// No durationMs in the context here, so the spinner's own clock becomes the took value.
+	assert.match(complete.output, /^\$ npm test · took \d+\.\ds$/);
 });
 
 test("bash render keeps the running result area empty until output exists", async () => {

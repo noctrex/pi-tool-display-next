@@ -8,6 +8,7 @@ const BASH_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 const BASH_SPINNER_INTERVAL_MS = 200;
 const BASH_SPINNER_STATE_KEY = "__piToolDisplayBashSpinner";
 const BASH_SPINNER_TOOL_CALL_ID_KEY = "__piToolDisplayBashSpinnerToolCallId";
+const BASH_SPINNER_FINISHED_KEY = "__piToolDisplayBashSpinnerFinishedMs";
 
 interface BashCallArgs {
 	command?: string;
@@ -31,6 +32,7 @@ interface BashSpinnerState {
 interface BashSpinnerStateCarrier {
 	[BASH_SPINNER_STATE_KEY]?: BashSpinnerState;
 	[BASH_SPINNER_TOOL_CALL_ID_KEY]?: string;
+	[BASH_SPINNER_FINISHED_KEY]?: number;
 }
 
 interface BashCallRenderContextLike {
@@ -41,6 +43,8 @@ interface BashCallRenderContextLike {
 	lastComponent?: unknown;
 	state?: unknown;
 	toolCallId?: string;
+	/** Recorded execution time pi provides once the result is final (undefined while partial). */
+	durationMs?: number;
 }
 
 const spinnerStatesByToolCallId = new Map<string, BashSpinnerState>();
@@ -121,6 +125,15 @@ function formatElapsed(elapsedMs: number): string {
 	const hours = Math.floor(totalMinutes / 60);
 	const minutes = totalMinutes % 60;
 	return `${hours}h ${minutes}m`;
+}
+
+/** Finished duration for the header suffix: `3.1s` under a minute (matches stock `Took`), then `1m 20s` / `2h 3m`. */
+function formatTookDuration(elapsedMs: number): string {
+	const seconds = Math.max(0, elapsedMs) / 1000;
+	if (seconds < 60) {
+		return `${seconds.toFixed(1)}s`;
+	}
+	return formatElapsed(Math.floor(seconds) * 1000);
 }
 
 function isDefaultShellPath(shellPath: string): boolean {
@@ -282,6 +295,7 @@ function buildBashCallText(
 	expanded?: boolean,
 	spinnerFrame?: string,
 	elapsedMs?: number,
+	finishedMs?: number,
 	maxCommandChars?: number,
 	sanitize: UntrustedTextSanitizer = sanitizeAnsiForThemedOutput,
 ): string {
@@ -297,9 +311,10 @@ function buildBashCallText(
 		? theme.fg("muted", ` (timeout ${args.timeout}s)`)
 		: "";
 	const spinnerPrefix = spinnerFrame ? `${theme.fg("warning", `${spinnerFrame} `)}` : "";
-	const elapsedSuffix =
-		spinnerFrame && elapsedMs !== undefined
-			? theme.fg("muted", ` · ${formatElapsed(elapsedMs)}`)
+	const elapsedSuffix = spinnerFrame && elapsedMs !== undefined
+		? theme.fg("muted", ` · ${formatElapsed(elapsedMs)}`)
+		: finishedMs !== undefined
+			? theme.fg("muted", ` · took ${formatTookDuration(finishedMs)}`)
 			: "";
 
 	const prompt = intentHeader ?? `${theme.fg("toolTitle", theme.bold("$"))} ${theme.fg("accent", commandDisplay)}`;
@@ -325,8 +340,28 @@ export function renderBashCall(
 	const shouldSpin = context.executionStarted && context.isPartial;
 
 	if (!shouldSpin) {
+		// Capture before stopSpinner clears startedAt. Order: pi's monotonic durationMs (the only
+		// source on reloaded sessions), the frozen fallback from an earlier final render, the clock.
+		const finishedMs = context.durationMs ??
+			carrier?.[BASH_SPINNER_FINISHED_KEY] ??
+			(spinnerState?.startedAt !== undefined ? Date.now() - spinnerState.startedAt : undefined);
+		if (carrier !== undefined && finishedMs !== undefined) {
+			carrier[BASH_SPINNER_FINISHED_KEY] = finishedMs;
+		}
 		stopSpinner(toolCallId, spinnerState);
-		text.setText(buildBashCallText(args, theme, intentOptions, context.expanded === true, undefined, undefined, maxCommandChars, sanitize));
+		text.setText(
+			buildBashCallText(
+				args,
+				theme,
+				intentOptions,
+				context.expanded === true,
+				undefined,
+				undefined,
+				finishedMs,
+				maxCommandChars,
+				sanitize,
+			),
+		);
 		return text;
 	}
 
@@ -343,6 +378,7 @@ export function renderBashCall(
 						context.expanded === true,
 						BASH_SPINNER_FRAMES[spinnerState.frameIndex],
 						Date.now() - (spinnerState.startedAt ?? Date.now()),
+						undefined,
 						maxCommandChars,
 						sanitize,
 					),
@@ -363,6 +399,6 @@ export function renderBashCall(
 	const elapsedMs = spinnerState?.startedAt !== undefined
 		? Date.now() - spinnerState.startedAt
 		: undefined;
-	text.setText(buildBashCallText(args, theme, intentOptions, context.expanded === true, spinnerFrame, elapsedMs, maxCommandChars, sanitize));
+	text.setText(buildBashCallText(args, theme, intentOptions, context.expanded === true, spinnerFrame, elapsedMs, undefined, maxCommandChars, sanitize));
 	return text;
 }
