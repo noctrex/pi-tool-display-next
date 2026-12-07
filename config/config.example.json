@@ -39,6 +39,6 @@
   "diffCollapsedLines": 24,
   "diffWordWrap": true,
   "allowExternalDiffPreviews": false,
-  "showTruncationHints": false,
+  "showTruncationHints": true,
   "showRtkCompactionHints": false
 }

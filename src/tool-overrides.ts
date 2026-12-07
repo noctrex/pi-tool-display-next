@@ -8,7 +8,7 @@ import type {
   ReadToolDetails,
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
-import { formatSize } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, formatSize } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { renderBashCall } from "./bash-display.js";
 import { codemodeRenderers, type CodemodeNextRenderers } from "./codemode-display.js";
@@ -240,9 +240,28 @@ function formatBashNoOutputLine(
 }
 
 function truncationHint(
-  details: { truncation?: { truncated?: boolean } } | undefined,
+  details: {
+    matchLimitReached?: number;
+    truncation?: {
+      truncated?: boolean;
+      maxBytes?: number;
+    };
+    linesTruncated?: boolean;
+  }
+  | undefined,
 ): string {
-  return details?.truncation?.truncated ? " • truncated" : "";
+  const parts: string[] = [];
+  if (details?.matchLimitReached) {
+    parts.push(`${details.matchLimitReached} match limit`);
+  }
+  const truncation = details?.truncation;
+  if (truncation?.truncated) {
+    parts.push(`${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit`);
+  }
+  if (details?.linesTruncated) {
+    parts.push("some lines truncated");
+  }
+  return parts.length > 0 ? ` • truncated: ${parts.join(", ")}` : "";
 }
 
 function countTextLines(value: unknown): number {
@@ -774,11 +793,19 @@ function formatBashTruncationHints(
   }
 
   const hints: string[] = [];
-  if (details.truncation?.truncated) {
-    hints.push("output truncated");
+  const truncation = details.truncation;
+  if (truncation?.truncated) {
+    // Counts mirror the stock bash renderer: which limit was hit and how much survived.
+    hints.push(
+      truncation.truncatedBy === "bytes"
+        ? `${truncation.outputLines} lines shown (${formatSize(truncation.maxBytes ?? DEFAULT_MAX_BYTES)} limit)`
+        : `showing ${truncation.outputLines} of ${truncation.totalLines} lines`,
+    );
   }
   if (details.fullOutputPath) {
     hints.push(`full output: ${sanitize(details.fullOutputPath)}`);
+  } else if (details.fullOutputError) {
+    hints.push(`could not save full output: ${sanitize(details.fullOutputError)}`);
   }
   if (hints.length === 0) {
     return "";

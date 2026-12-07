@@ -34,6 +34,68 @@ interface ResolvedRenderersLike {
 
 type ResolverFn = (toolName: string, next: () => unknown) => unknown;
 
+test("bash truncation hints include surviving line counts and the full output file", async () => {
+	const config = buildConfig({ bashOutputMode: "summary" });
+	const stub = createExtensionApiStub();
+	registerToolDisplayOverrides(stub.api, () => config);
+	const bash = claimRenderers(stub, "bash");
+
+	const rendered = renderToolResult(bash, {
+		text: "alpha\nbeta\ngamma\n",
+		details: {
+			truncation: {
+				truncated: true,
+				truncatedBy: "lines",
+				totalLines: 842,
+				totalBytes: 90000,
+				outputLines: 10,
+				outputBytes: 1200,
+			},
+			fullOutputPath: "R:/Temp/full-output.txt",
+		},
+	});
+	assert.match(rendered, /\(showing 10 of 842 lines • full output: R:\/Temp\/full-output\.txt\)$/);
+
+	const bytesRendered = renderToolResult(bash, {
+		text: "alpha\n",
+		details: {
+			truncation: {
+				truncated: true,
+				truncatedBy: "bytes",
+				totalLines: 842,
+				totalBytes: 90000,
+				outputLines: 10,
+				outputBytes: 51200,
+				maxBytes: 51200,
+			},
+		},
+	});
+	assert.match(bytesRendered, /\(10 lines shown \(\d+(\.\d+)?KB limit\)\)$/);
+
+	const errorRendered = renderToolResult(bash, {
+		text: "alpha\n",
+		details: { fullOutputError: "disk full" },
+	});
+	assert.match(errorRendered, /\(could not save full output: disk full\)$/);
+});
+
+test("search summaries include truncation detail counts", async () => {
+	const config = buildConfig({ searchOutputMode: "count" });
+	const stub = createExtensionApiStub();
+	registerToolDisplayOverrides(stub.api, () => config);
+	const grep = claimRenderers(stub, "grep");
+
+	const rendered = renderToolResult(grep, {
+		text: "match one\nmatch two\n",
+		details: {
+			matchLimitReached: 100,
+			truncation: { truncated: true, truncatedBy: "bytes", maxBytes: 51200 },
+			linesTruncated: true,
+		},
+	});
+	assert.match(rendered, /• truncated: 100 match limit, \d+(\.\d+)?KB limit, some lines truncated/);
+});
+
 function buildConfig(overrides: Partial<ToolDisplayConfig>): ToolDisplayConfig {
 	return {
 		...DEFAULT_TOOL_DISPLAY_CONFIG,

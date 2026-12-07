@@ -113,7 +113,8 @@ test("detectToolDisplayPreset returns 'custom' when diffViewMode differs", () =>
 
 test("detectToolDisplayPreset returns 'custom' when showTruncationHints changes", () => {
 	const opencode = getToolDisplayPresetConfig("opencode");
-	const modified = { ...opencode, showTruncationHints: true };
+	// Deviate from the current default (true), not from a hardcoded value.
+	const modified = { ...opencode, showTruncationHints: !opencode.showTruncationHints };
 	assert.equal(detectToolDisplayPreset(modified), "custom");
 });
 

@@ -110,7 +110,7 @@ export const DEFAULT_TOOL_DISPLAY_CONFIG: ToolDisplayConfig = {
 	allowExternalDiffPreviews: false,
 	strictAnsiSanitization: false,
 	debug: false,
-	showTruncationHints: false,
+	showTruncationHints: true,
 	showRtkCompactionHints: false,
 };
 
