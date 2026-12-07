@@ -85,6 +85,29 @@ test("summary mode renders the status line only", () => {
 	assert.doesNotMatch(text, /RESULT_ONE/);
 });
 
+test("summary mode shows the took duration from context.durationMs once final", () => {
+	const renderers = renderersFor({ codemodeOutputMode: "summary" });
+	const text = toText(
+		renderers.renderResult(result(["ok", "ok"]), { isPartial: false, expanded: false }, THEME, { isError: false, durationMs: 12300 }),
+	);
+
+	assert.match(text, /completed · 2 calls · took 12\.3s/);
+});
+
+test("summary mode omits the duration while partial and when durationMs is missing", () => {
+	const renderers = renderersFor({ codemodeOutputMode: "summary" });
+	const partial = toText(
+		renderers.renderResult(result(["ok", "running"]), { isPartial: true, expanded: false }, THEME, { isError: false, durationMs: 12300 }),
+	);
+	const final = toText(
+		renderers.renderResult(result(["ok", "ok"]), { isPartial: false, expanded: false }, THEME, { isError: false }),
+	);
+
+	assert.match(partial, /running · 2 calls/);
+	assert.doesNotMatch(partial, /took/);
+	assert.doesNotMatch(final, /took/);
+});
+
 test("preview mode appends a limited output preview after the trace", () => {
 	const renderers = renderersFor({ codemodeOutputMode: "preview", previewLines: 2 });
 	const text = toText(renderers.renderResult(result(["ok"]), { isPartial: false, expanded: false }, THEME, { isError: false }));

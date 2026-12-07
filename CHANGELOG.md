@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Codemode `summary` rows show the execution duration (`↳ completed · 2 calls · took 12.3s`) from pi's `durationMs` once the script finishes; previously the summary mode dropped the duration entirely because the native result renderer (which owns the timer line) was never called.
 - Bash truncation hints now say how much output survived (`showing 10 of 842 lines`, or `10 lines shown (50.0KB limit)` when a byte limit hit) and report when the full output could not be saved, instead of a bare `output truncated`. Search summaries (`grep`/`find`/`ls`) list the concrete limits the same way (`100 match limit, 50.0KB limit, some lines truncated`).
 - Bash rows keep the elapsed timer after completion: the header now shows `· took 12.3s` (sub-second precision under a minute, then `1m 20s` / `2h 3m`) instead of dropping the timer once the spinner stops. The value comes from pi's monotonic `durationMs` render-context field, so it also appears on reloaded sessions; without it (e.g. an aborted command) the spinner's own clock is used and frozen across re-renders.
 - Pi 1.8.0 compatibility for the Pi 1.6.0 render contract: `Component.render()` now returns `readonly string[]`, and `Container` reuses one cached array across frames.

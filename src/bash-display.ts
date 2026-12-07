@@ -128,7 +128,7 @@ function formatElapsed(elapsedMs: number): string {
 }
 
 /** Finished duration for the header suffix: `3.1s` under a minute (matches stock `Took`), then `1m 20s` / `2h 3m`. */
-function formatTookDuration(elapsedMs: number): string {
+export function formatTookDuration(elapsedMs: number): string {
 	const seconds = Math.max(0, elapsedMs) / 1000;
 	if (seconds < 60) {
 		return `${seconds.toFixed(1)}s`;

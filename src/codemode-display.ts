@@ -1,5 +1,6 @@
 import { keyHint } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type Component, type Keybinding } from "@earendil-works/pi-tui";
+import { formatTookDuration } from "./bash-display.js";
 import { isRecord } from "./tool-metadata.js";
 import { compactOutputLines, extractTextOutput, pluralize, previewLines, resolveUntrustedTextSanitizer, sanitizeAnsiForThemedOutput, splitLines } from "./render-utils.js";
 import type { UntrustedTextSanitizer } from "./ansi-utils.js";
@@ -41,6 +42,8 @@ interface CodemodeRenderOptions {
 interface CodemodeRenderContext {
 	isError?: boolean;
 	expanded?: boolean;
+	/** Recorded execution time pi provides once the result is final (undefined while partial). */
+	durationMs?: number;
 	/**
 	 * Keybinding formatter injected through pi's render context (KeybindingHints).
 	 * The package import cannot see the host keybindings when the extension resolves
@@ -60,12 +63,16 @@ function renderSummary(
 	theme: ThemeLike,
 	isError: boolean,
 	formatKeyHint: (keybinding: Keybinding, description: string) => string = keyHint,
+	durationMs?: number,
 ): Text {
 	const total = counts.running + counts.ok + counts.error + counts.cancelled;
 	const status = options.isPartial ? "running" : isError ? "failed" : "completed";
 	const summary = [status, `${total} ${total === 1 ? "call" : "calls"}`];
 	if (counts.error) summary.push(`${counts.error} failed`);
 	if (counts.cancelled) summary.push(`${counts.cancelled} cancelled`);
+	if (!options.isPartial && typeof durationMs === "number") {
+		summary.push(`took ${formatTookDuration(durationMs)}`);
+	}
 	const color = isError || counts.error ? "error" : "muted";
 	return new Text(
 		theme.fg(color, `↳ ${summary.join(" · ")}`) + " • " + formatKeyHint("app.tools.expand", "to expand"),
@@ -160,7 +167,7 @@ export function codemodeRenderers(
 				return next.renderResult?.(result, options, theme, nativeContext);
 			}
 
-			const summary = renderSummary(counts, options, theme, context?.isError === true, context?.keyHint);
+			const summary = renderSummary(counts, options, theme, context?.isError === true, context?.keyHint, context?.durationMs);
 			const config = getConfig();
 			if (config.codemodeOutputMode === "summary") return summary;
 			const container = new Container();
