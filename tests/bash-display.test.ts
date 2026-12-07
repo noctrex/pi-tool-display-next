@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Text } from "@earendil-works/pi-tui";
-import { renderBashCall } from "../src/bash-display.ts";
+import { renderBashCall, getBashPreviewCache } from "../src/bash-display.ts";
+import { getCleanupCount } from "../src/disposable.ts";
 
 // ─── Test Helpers ────────────────────────────────────────────────────────────
 
@@ -221,8 +222,8 @@ test("renderBashCall spinner animates frame index over time via setInterval", as
 		const frame0 = renderedText(text);
 		assert.match(frame0, /^⠋/);
 
-		// Wait for at least one interval tick (200ms interval)
-		await new Promise((r) => setTimeout(r, 250));
+		// Wait for at least one interval tick (500ms interval)
+		await new Promise((r) => setTimeout(r, 550));
 
 		const frame1 = renderedText(text);
 		assert.notEqual(frame1, frame0, "spinner frame should advance");
@@ -663,4 +664,45 @@ test("took suffix survives re-renders when durationMs is absent (abort path)", (
 	);
 	assert.equal(renderedText(second), "$ npm test · took 1m 1s");
 	assert.equal(state[BASH_SPINNER_FINISHED_KEY], 61000, "frozen duration stored in the state carrier");
+});
+
+// ─── Spinner State Lifecycle (perf) ─────────────────────────────────────
+
+const BASH_SPINNER_STATE_KEY_LOCAL = "__piToolDisplayBashSpinner";
+
+test("final render without a prior spin does not allocate spinner state", () => {
+	const state: Record<string, unknown> = {};
+	renderBashCall(
+		{ command: "npm test" },
+		createPassThroughTheme(),
+		makeContext({ executionStarted: true, isPartial: false, state }),
+	);
+	assert.equal(
+		state[BASH_SPINNER_STATE_KEY_LOCAL],
+		undefined,
+		"finished rows must not allocate spinner state just to stop it",
+	);
+});
+
+test("stopping a spinner removes its cleanup registration", async () => {
+	const state: Record<string, unknown> = {};
+	const before = getCleanupCount();
+	const { stop } = createSpinningBashCall({ command: "npm test" }, state);
+
+	// Spin render created one cleanup (interval + teardown in a single callback).
+	assert.equal(getCleanupCount(), before + 1, "one cleanup per spinner");
+
+	stop();
+	assert.equal(getCleanupCount(), before, "cleanup removed on stop");
+});
+
+test("getBashPreviewCache returns a stable per-state slot and stays detached without state", () => {
+	const state: Record<string, unknown> = {};
+	const first = getBashPreviewCache({ state });
+	const second = getBashPreviewCache({ state });
+	assert.notEqual(first, undefined);
+	assert.equal(first, second, "same state must return the same cache slot");
+
+	assert.notEqual(getBashPreviewCache({ state: undefined }), getBashPreviewCache({ state: undefined }));
+	assert.equal(getBashPreviewCache(undefined)?.key, undefined);
 });

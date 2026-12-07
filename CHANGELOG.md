@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bash row rendering is cheaper while commands stream: the spinner ticks at 500ms instead of 200ms (the elapsed readout only changes once per second), the partial preview string is cached on the row's render state and reused whenever the output has not changed, and finished rows no longer allocate spinner state just to stop it. Spinner cleanups now unregister themselves on stop instead of accumulating for the session.
 - `showTruncationHints` now defaults to `true`: truncation notices and the full-output file location render by default instead of being hidden, matching the stock renderers. Set it to `false` explicitly to keep the old quiet behavior.
 - Expand/collapse hints follow the user's actual keybinding: the extension previously hardcoded `Ctrl+O to expand` on every preview and summary line. All hints now render through pi's injected `keyHint` formatter (with the documented `ctrl+o` default when none is injected), so a remapped `app.tools.expand` shows the real key.
 

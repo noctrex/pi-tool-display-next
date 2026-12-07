@@ -10,6 +10,13 @@ export function registerCleanup(callback: () => void): void {
   cleanupCallbacks.push(callback);
 }
 
+export function unregisterCleanup(callback: () => void): void {
+  const index = cleanupCallbacks.indexOf(callback);
+  if (index !== -1) {
+    cleanupCallbacks.splice(index, 1);
+  }
+}
+
 export function registerTimer(timer: ReturnType<typeof setInterval> | ReturnType<typeof setTimeout>): void {
   registerCleanup(() => clearInterval(timer as ReturnType<typeof setInterval>));
 }

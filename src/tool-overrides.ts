@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_MAX_BYTES, formatSize, keyText } from "@earendil-works/pi-coding-agent";
 import { Container, Spacer, Text, type Keybinding } from "@earendil-works/pi-tui";
-import { renderBashCall } from "./bash-display.js";
+import { renderBashCall, getBashPreviewCache, type BashPreviewCache } from "./bash-display.js";
 import { codemodeRenderers, type CodemodeNextRenderers } from "./codemode-display.js";
 import { logToolDisplayDebug } from "./debug-logger.js";
 import { registerCleanup } from "./disposable.js";
@@ -866,6 +866,25 @@ function partialResultText(theme: RenderTheme, label: string): Text {
   return textResult(theme.fg("warning", label));
 }
 
+function buildBashPreviewWithHintsString(
+  lines: string[],
+  maxLines: number,
+  config: ToolDisplayConfig,
+  theme: RenderTheme,
+  options: ToolRenderResultOptions,
+  details: BashToolDetails | undefined,
+  formatHint: KeyHintFormatter,
+): string {
+  let preview = buildPreviewText(lines, maxLines, theme, options.expanded, resolveUntrustedTextSanitizer(config), formatHint);
+  if (config.showTruncationHints) {
+    preview += formatBashTruncationHints(details, theme);
+  }
+  if (options.expanded) {
+    preview += formatExpandedPreviewCapHint(lines, config, theme);
+  }
+  return preview;
+}
+
 function renderBashPreviewWithHints(
   lines: string[],
   maxLines: number,
@@ -875,14 +894,7 @@ function renderBashPreviewWithHints(
   details: BashToolDetails | undefined,
   formatHint: KeyHintFormatter = safeKeyHint,
 ): Text {
-  let preview = buildPreviewText(lines, maxLines, theme, options.expanded, resolveUntrustedTextSanitizer(config), formatHint);
-  if (config.showTruncationHints) {
-    preview += formatBashTruncationHints(details, theme);
-  }
-  if (options.expanded) {
-    preview += formatExpandedPreviewCapHint(lines, config, theme);
-  }
-  return textResult(preview);
+  return textResult(buildBashPreviewWithHintsString(lines, maxLines, config, theme, options, details, formatHint));
 }
 
 function prepareBashLivePreview(
@@ -908,12 +920,24 @@ function renderBashLivePreview(
   theme: RenderTheme,
   details: BashToolDetails | undefined,
   formatHint: KeyHintFormatter = safeKeyHint,
+  cache?: BashPreviewCache,
 ): Text {
   const prepared = prepareBashLivePreview(rawOutput, options, config);
   if (!prepared) {
     return textResult("");
   }
-  return renderBashPreviewWithHints(prepared.lines, prepared.maxLines, config, theme, options, details, formatHint);
+  // Streaming appends, so equal length means identical output: reuse the exact preview string
+  // and keep spinner ticks O(1) instead of re-splitting the whole output every tick.
+  const cacheKey = `${rawOutput.length}|${options.expanded === true}|${prepared.maxLines}|${details?.truncation?.truncated === true}|${details?.fullOutputPath ?? ""}`;
+  if (cache?.key === cacheKey && typeof cache.preview === "string") {
+    return textResult(cache.preview);
+  }
+  const preview = buildBashPreviewWithHintsString(prepared.lines, prepared.maxLines, config, theme, options, details, formatHint);
+  if (cache) {
+    cache.key = cacheKey;
+    cache.preview = preview;
+  }
+  return textResult(preview);
 }
 
 function renderBashErrorResult(
@@ -1734,7 +1758,7 @@ function renderBashDisplayResult(
   const formatHint = resolveKeyHint(context);
 
   if (options.isPartial) {
-    return renderBashLivePreview(rawOutput, options, config, theme, details, formatHint);
+    return renderBashLivePreview(rawOutput, options, config, theme, details, formatHint, getBashPreviewCache(context));
   }
 
   if (isToolError(result, context)) {

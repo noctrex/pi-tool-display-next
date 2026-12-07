@@ -1,14 +1,17 @@
 import { Text } from "@earendil-works/pi-tui";
 import { sanitizeAnsiForThemedOutput, type UntrustedTextSanitizer } from "./ansi-utils.js";
 import { extractProgramName } from "./bash-intent.js";
-import { registerCleanup, registerTimer } from "./disposable.js";
+import { registerCleanup, unregisterCleanup } from "./disposable.js";
 import { getModalIcons } from "./modal-icons.js";
 
 const BASH_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
-const BASH_SPINNER_INTERVAL_MS = 200;
+// Elapsed text only changes once per second and ticks invalidate the whole row
+// (call + result renderers), so 500ms keeps the spin smooth at a fifth of the churn.
+const BASH_SPINNER_INTERVAL_MS = 500;
 const BASH_SPINNER_STATE_KEY = "__piToolDisplayBashSpinner";
 const BASH_SPINNER_TOOL_CALL_ID_KEY = "__piToolDisplayBashSpinnerToolCallId";
 const BASH_SPINNER_FINISHED_KEY = "__piToolDisplayBashSpinnerFinishedMs";
+const BASH_PREVIEW_CACHE_KEY = "__piToolDisplayBashPreviewCache";
 
 interface BashCallArgs {
 	command?: string;
@@ -27,12 +30,19 @@ interface BashSpinnerState {
 	frameIndex: number;
 	startedAt?: number;
 	timer?: ReturnType<typeof setInterval>;
+	cleanup?: () => void;
+}
+
+export interface BashPreviewCache {
+	key?: string;
+	preview?: string;
 }
 
 interface BashSpinnerStateCarrier {
 	[BASH_SPINNER_STATE_KEY]?: BashSpinnerState;
 	[BASH_SPINNER_TOOL_CALL_ID_KEY]?: string;
 	[BASH_SPINNER_FINISHED_KEY]?: number;
+	[BASH_PREVIEW_CACHE_KEY]?: BashPreviewCache;
 }
 
 interface BashCallRenderContextLike {
@@ -94,11 +104,45 @@ function getOrCreateSpinnerState(
 	return state;
 }
 
+/** Lookup without creating: finished rows re-render constantly and must not allocate spinner state. */
+function getExistingSpinnerState(
+	toolCallId: string | undefined,
+	carrier: BashSpinnerStateCarrier | undefined,
+): BashSpinnerState | undefined {
+	if (toolCallId) {
+		const state = spinnerStatesByToolCallId.get(toolCallId);
+		if (state) {
+			return state;
+		}
+	}
+	const carrierState = carrier?.[BASH_SPINNER_STATE_KEY];
+	return carrierState ?? undefined;
+}
+
+/** Per-row cache slot on the component's render state; the preview string is reused between output updates. */
+export function getBashPreviewCache(context: { state?: unknown } | undefined): BashPreviewCache {
+	const carrier = toStateCarrier(context?.state);
+	if (!carrier) {
+		return {};
+	}
+	const existing = carrier[BASH_PREVIEW_CACHE_KEY];
+	if (existing && typeof existing === "object") {
+		return existing;
+	}
+	const cache: BashPreviewCache = {};
+	carrier[BASH_PREVIEW_CACHE_KEY] = cache;
+	return cache;
+}
+
 function stopSpinner(toolCallId: string | undefined, state: BashSpinnerState | undefined): void {
 	if (!state) {
 		return;
 	}
 
+	if (state.cleanup) {
+		unregisterCleanup(state.cleanup);
+		state.cleanup = undefined;
+	}
 	if (state.timer) {
 		clearInterval(state.timer);
 		state.timer = undefined;
@@ -336,19 +380,21 @@ export function renderBashCall(
 	const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 	const carrier = toStateCarrier(context.state);
 	const toolCallId = getToolCallId(context);
-	const spinnerState = getOrCreateSpinnerState(toolCallId, carrier);
 	const shouldSpin = context.executionStarted && context.isPartial;
 
 	if (!shouldSpin) {
 		// Capture before stopSpinner clears startedAt. Order: pi's monotonic durationMs (the only
 		// source on reloaded sessions), the frozen fallback from an earlier final render, the clock.
+		const spinnerState = getExistingSpinnerState(toolCallId, carrier);
 		const finishedMs = context.durationMs ??
 			carrier?.[BASH_SPINNER_FINISHED_KEY] ??
 			(spinnerState?.startedAt !== undefined ? Date.now() - spinnerState.startedAt : undefined);
 		if (carrier !== undefined && finishedMs !== undefined) {
 			carrier[BASH_SPINNER_FINISHED_KEY] = finishedMs;
 		}
-		stopSpinner(toolCallId, spinnerState);
+		if (spinnerState) {
+			stopSpinner(toolCallId, spinnerState);
+		}
 		text.setText(
 			buildBashCallText(
 				args,
@@ -365,6 +411,7 @@ export function renderBashCall(
 		return text;
 	}
 
+	const spinnerState = getOrCreateSpinnerState(toolCallId, carrier);
 	if (spinnerState) {
 		spinnerState.startedAt ??= Date.now();
 		if (!spinnerState.timer && typeof context.invalidate === "function") {
@@ -386,12 +433,15 @@ export function renderBashCall(
 				context.invalidate?.();
 			}, BASH_SPINNER_INTERVAL_MS);
 			spinnerState.timer = timer;
-			registerTimer(timer);
-			registerCleanup(() => {
+			// One cleanup owns both the interval and the state teardown, and removes
+			// itself on stop so finished commands do not accumulate dead callbacks.
+			const cleanup = () => {
 				if (spinnerStatesByToolCallId.get(toolCallId || "") === spinnerState) {
 					stopSpinner(toolCallId, spinnerState);
 				}
-			});
+			};
+			spinnerState.cleanup = cleanup;
+			registerCleanup(cleanup);
 		}
 	}
 
