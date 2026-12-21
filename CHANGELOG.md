@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-21
+
+### Changed
+
+- Dev dependencies now verify against `@earendil-works/pi-coding-agent` 1.10.0 and `@earendil-works/pi-tui` 1.10.0, and `pi-tui` is pinned in devDependencies because the extension imports it directly. Typecheck and the full test suite pass against 1.10.0; no source changes were needed, since none of pi 1.8.0 through 1.10.0's breaking changes touch this extension's API surface.
+
 ## [0.9.0] - 2026-12-07
 
 ### Changed
