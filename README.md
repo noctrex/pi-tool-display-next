@@ -2,7 +2,7 @@
 
 # pi-tool-display-next
 
-Compact, OpenCode-style tool rendering for the [Pi coding agent](https://github.com/mariozechner/pi). Fork of [MasuRii/pi-tool-display](https://github.com/MasuRii/pi-tool-display), rebuilt for Pi >= 1.0 on the official `pi.registerToolRenderer` API.
+Compact, OpenCode-style tool rendering for the [Pi coding agent](https://github.com/earendil-works/pi). Fork of [MasuRii/pi-tool-display](https://github.com/MasuRii/pi-tool-display), rebuilt for Pi >= 1.0 on the official `pi.registerToolRenderer` API.
 
 [![License](https://img.shields.io/github/license/noctrex/pi-tool-display-next?style=for-the-badge)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-blue?style=for-the-badge)]()
@@ -11,7 +11,13 @@ Compact, OpenCode-style tool rendering for the [Pi coding agent](https://github.
 
 ## Install
 
-From git (works today):
+From npm:
+
+```bash
+pi install npm:pi-tool-display-next
+```
+
+From git (tracks the repository head, no npm needed):
 
 ```bash
 pi install git:github.com/noctrex/pi-tool-display-next
@@ -23,7 +29,7 @@ For local development:
 pi --extension /path/to/pi-tool-display-next/index.ts
 ```
 
-Not on npm yet - do not look for it there. Do NOT install `npm:pi-tool-display` either; that is the unmaintained upstream package for Pi 0.8x.
+Do NOT install `npm:pi-tool-display`; that is the unmaintained upstream package for Pi 0.8x.
 
 > Upstream's README and releases describe the old tool. Any text that mentions tool wrapping, decoration, ownership discovery, or the bare `pi-tool-display` package name applies to the old tool only, not this fork.
 
@@ -85,7 +91,7 @@ Stored at `<agent-dir>/pi-tool-display-next.json` (respects `PI_CODING_AGENT_DIR
 | `diffWordWrap` | `true` | Wrap long diff lines |
 | `allowExternalDiffPreviews` | `false` | Pending previews for paths outside the workspace |
 | `strictAnsiSanitization` | `false` | Strip every escape sequence and control byte from untrusted tool content (`true` loses colors that external programs add; matches stock Pi hygiene) |
-| `showTruncationHints` | `false` | Truncation indicators on compacted output |
+| `showTruncationHints` | `true` | Truncation indicators on compacted output |
 | `showRtkCompactionHints` | `false` | RTK hints when RTK is detected |
 | `debug` | `false` | Append diagnostics to `debug/debug.log` in the install directory (1 MB cap, secret-shaped tokens redacted) |
 
